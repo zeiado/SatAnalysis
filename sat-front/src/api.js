@@ -208,3 +208,48 @@ export async function fetchHistory() {
   const response = await axios.get(`${BASE_URL}/api/history/`);
   return response.data;
 }
+
+/**
+ * POST /api/similarity/
+ * Submits the reference polygon and the target map bounding box to trigger 
+ * the STAC API signature search.
+ */
+export async function analyzeSimilarity(referenceGeojson, searchBbox, onStatus) {
+  if (!BASE_URL) {
+    await delay(800);
+    return { task_id: 'mock-sim', status: 'pending' };
+  }
+
+  onStatus?.('pending');
+  const payload = { 
+    reference_geojson: referenceGeojson, 
+    search_bbox: searchBbox // [minLnt, minLat, maxLng, maxLat]
+  };
+
+  const response = await axios.post(`${BASE_URL}/api/similarity/`, payload);
+  return response.data;
+}
+
+/**
+ * GET /api/results/similarity/<task_id>/
+ * Polls the celery queue for the generated similarity TIFF/base64 overlay.
+ */
+export async function pollSimilarityResult(taskId, onStatusUpdate, opts = {}) {
+  const { intervalMs = 2500, maxWaitMs = 10 * 60 * 1000 } = opts; // Allow up to 10 mins for STAC downloads 
+  if (!BASE_URL) {
+    onStatusUpdate?.('processing');
+    await delay(2000);
+    return { status: 'completed', image_base64: null, bounds: null };
+  }
+
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    const response = await axios.get(`${BASE_URL}/api/results/similarity/${taskId}/`);
+    const data = response.data;
+    onStatusUpdate?.(data.status);
+    if (data.status === 'completed') return data;
+    if (data.status === 'failed') throw new Error(data.error_message || 'Similarity analysis failed on the server.');
+    await delay(intervalMs);
+  }
+  throw new Error(`Similarity analysis timed out after ${maxWaitMs / 1000}s.`);
+}

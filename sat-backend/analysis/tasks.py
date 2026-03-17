@@ -285,3 +285,102 @@ def _compute_density_zones(gdf_wgs: 'gpd.GeoDataFrame', aoi_geom, utm_epsg: int)
     except Exception as exc:
         logger.warning('Failed to compute density zones: %s', exc)
         return []
+
+@shared_task(bind=True, name='analysis.tasks.perform_similarity', max_retries=1)
+def perform_similarity(self, task_id: str, reference_geojson: dict, search_bbox: list):
+    from analysis.models import SimilarityTask
+    from analysis.geospatial_search import (
+        parse_bbox_string, load_geojson_polygon, search_stac_for_imagery, 
+        extract_signature_from_item, stream_and_calculate_similarity, DEFAULT_BANDS
+    )
+    import geopandas as gpd
+    from shapely.geometry import shape
+    import tempfile
+    import os
+    import base64
+
+    try:
+        task = SimilarityTask.objects.get(pk=task_id)
+        task.status = SimilarityTask.Status.PROCESSING
+        task.save(update_fields=['status'])
+
+        logger.info('[%s] Starting Similarity Search', task_id)
+        
+        # 1. Prepare data
+        ref_geom = shape(reference_geojson)
+        ref_gdf = gpd.GeoDataFrame(geometry=[ref_geom], crs='EPSG:4326')
+        ref_bounds = list(ref_gdf.total_bounds)
+        
+        target_start = '2023-01-01'
+        target_end = '2023-12-31'
+        cloud_cover = 10
+
+        # 2. Phase 1: Locating imagery for Reference Signature
+        logger.info('[%s] Phase 1: Reference Signature', task_id)
+        ref_item = search_stac_for_imagery(ref_bounds, target_start, target_end, cloud_cover)
+        signature = extract_signature_from_item(ref_item, ref_gdf, DEFAULT_BANDS)
+
+        # 3. Phase 2: Locating imagery for Target Search Area
+        logger.info('[%s] Phase 2: Target Search Area', task_id)
+        search_item = search_stac_for_imagery(search_bbox, target_start, target_end, cloud_cover)
+
+        # 4. Stream Target Area, Calculate Similarity
+        tmp_tif = tempfile.NamedTemporaryFile(suffix='.tif', delete=False)
+        tmp_tif.close() # Close immediately so Windows doesn't lock it
+        
+        try:
+            sim_grid = stream_and_calculate_similarity(search_item, search_bbox, signature, DEFAULT_BANDS, tmp_tif.name)
+            
+            # 5. Optional Plotting to base64 for fast UI rendering
+            import matplotlib.pyplot as plt
+            import numpy as np
+            import io
+            
+            logger.info('[%s] Generating plot...', task_id)
+            plt.figure(figsize=(10, 8))
+            masked_grid = np.ma.masked_where(sim_grid == -1.0, sim_grid)
+            plt.imshow(masked_grid, cmap='viridis', vmin=0.5, vmax=1.0)
+            plt.axis('off')
+            plt.tight_layout(pad=0)
+            
+            buf = io.BytesIO()
+            plt.savefig(buf, format='png', transparent=True, dpi=100)
+            buf.seek(0)
+            image_base64 = base64.b64encode(buf.read()).decode('utf-8')
+            plt.close()
+        finally:
+            if os.path.exists(tmp_tif.name):
+                try:
+                    os.remove(tmp_tif.name)
+                except Exception as e:
+                    logger.warning(f"Could not remove tempfile {tmp_tif.name}: {e}")
+
+        result_json = {
+            'task_id': task_id,
+            'status': 'completed',
+            'image_base64': f'data:image/png;base64,{image_base64}',
+            'bounds': [[search_bbox[1], search_bbox[0]], [search_bbox[3], search_bbox[2]]] # Leaflet format [ [lat1, lon1], [lat2, lon2] ]
+        }
+
+        task.status = SimilarityTask.Status.COMPLETED
+        task.result_json = result_json
+        task.save(update_fields=['status', 'result_json'])
+        logger.info('[%s] Similarity Search complete', task_id)
+
+        return result_json
+
+    except SimilarityTask.DoesNotExist:
+        logger.error('[%s] SimilarityTask not found', task_id)
+        raise
+
+    except Exception as exc:
+        logger.exception('[%s] Similarity failed: %s', task_id, exc)
+        try:
+            task = SimilarityTask.objects.get(pk=task_id)
+            task.status = SimilarityTask.Status.FAILED
+            task.error_message = str(exc)
+            task.save(update_fields=['status', 'error_message'])
+        except Exception:
+            pass
+        raise
+

@@ -90,7 +90,7 @@ const DRAW_STYLES = [
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function MapPanel({ onPolygonDrawn, drawActive, analysisResult, flyToLocation }) {
+export default function MapPanel({ onPolygonDrawn, drawActive, analysisResult, similarityResult, flyToLocation, onBoundsChange }) {
   const mapRef = useRef(null);
   const drawRef = useRef(null);
 
@@ -158,12 +158,21 @@ export default function MapPanel({ onPolygonDrawn, drawActive, analysisResult, f
     }
   }, [flyToLocation]);
 
+  const handleMoveEnd = useCallback((evt) => {
+    setViewState(evt.viewState);
+    if (onBoundsChange && mapRef.current) {
+      const bounds = mapRef.current.getMap().getBounds();
+      // Format: [min_lon, min_lat, max_lon, max_lat]
+      onBoundsChange([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+    }
+  }, [onBoundsChange]);
+
   return (
     <div className="map-container relative">
       <Map
         ref={mapRef}
         {...viewState}
-        onMove={(evt) => setViewState(evt.viewState)}
+        onMove={handleMoveEnd}
         style={{ width: '100%', height: '100%' }}
         mapStyle={ESRI_SATELLITE_STYLE}
         onLoad={onMapLoad}
@@ -174,6 +183,26 @@ export default function MapPanel({ onPolygonDrawn, drawActive, analysisResult, f
           <Source id="buildings" type="geojson" data={buildingGeoJSON}>
             <Layer {...buildingFillStyle} />
             <Layer {...buildingOutlineStyle} />
+          </Source>
+        )}
+
+        {similarityResult?.image_base64 && similarityResult?.bounds && (
+          <Source 
+            id="similarity-overlay" 
+            type="image" 
+            url={similarityResult.image_base64}
+            coordinates={[
+              [similarityResult.bounds[0][1], similarityResult.bounds[1][0]], // Top left: [lon, lat]
+              [similarityResult.bounds[1][1], similarityResult.bounds[1][0]], // Top right: [lon, lat]
+              [similarityResult.bounds[1][1], similarityResult.bounds[0][0]], // Bottom right: [lon, lat]
+              [similarityResult.bounds[0][1], similarityResult.bounds[0][0]]  // Bottom left: [lon, lat]
+            ]}
+          >
+            <Layer 
+              id="similarity-layer" 
+              type="raster" 
+              paint={{ 'raster-opacity': 0.85 }} 
+            />
           </Source>
         )}
       </Map>

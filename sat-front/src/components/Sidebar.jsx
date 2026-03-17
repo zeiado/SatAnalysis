@@ -41,6 +41,9 @@ export default function Sidebar({
   analysisResult,
   drawActive,
   onLocationResult,
+  onRunSimilarity,
+  similarityLoading,
+  similarityStatus,
 }) {
   // Human-readable status label shown in the spinner button
   const statusLabel = {
@@ -50,6 +53,13 @@ export default function Sidebar({
     completed: 'Done',
     failed: 'Failed',
   }[taskStatus] || 'Analyzing…';
+
+  const simStatusLabel = {
+    pending: 'Submitting…',
+    processing: 'Scanning STAC…',
+    completed: 'Done',
+    failed: 'Failed',
+  }[similarityStatus] || 'Search Similar';
 
   return (
     <div
@@ -195,6 +205,52 @@ export default function Sidebar({
             </>
           )}
         </button>
+
+        {/* Global Search Similarity Button */}
+        {hasPolygon && (
+          <button
+            onClick={onRunSimilarity}
+            disabled={similarityLoading || loading}
+            className={`w-full py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 mt-2`}
+            style={
+              !similarityLoading && !loading
+                ? {
+                    background: 'transparent',
+                    border: '1px solid #c084fc',
+                    color: '#c084fc',
+                    cursor: 'pointer',
+                  }
+                : {
+                    background: 'transparent',
+                    border: '1px solid #2a2d3a',
+                    color: '#4b5563',
+                    cursor: 'not-allowed',
+                  }
+            }
+          >
+            {similarityLoading ? (
+              <>
+                <svg
+                  className="spinner w-4 h-4 text-purple-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                >
+                  <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                </svg>
+                <span className="text-purple-400">{simStatusLabel}</span>
+              </>
+            ) : (
+              <>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                Search Map for Signature
+              </>
+            )}
+          </button>
+        )}
 
         {/* Divider */}
         {analysisResult && (
