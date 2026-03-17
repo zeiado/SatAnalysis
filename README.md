@@ -16,6 +16,13 @@ The user draws an Area of Interest (AOI) polygon on a map. The frontend sends th
 3. Calculates density, building sizes, land use approximation, and more.
 4. Returns a GeoJSON response directly back to the user, painting the building footprints onto the interactive map with dynamic statistics.
 
+### ✨ New: Geospatial Similarity Search
+The platform now includes a **Zero-Cost Geospatial Similarity Search Engine**. 
+1. Draw a target polygon over a specific geographic feature (e.g., a mineral cut, specific vegetation, or a commercial structure).
+2. The backend streams Cloud Optimized GeoTIFFs (COGs) from the **Element84 Earth Search STAC API** synchronously for the drawn polygon to extract its multi-spectral signature (Red, Green, Blue, NIR).
+3. The rest of the bounding screen is fetched, and a **Cosine Similarity Matrix** is computed natively in Python (`scikit-learn` & `rasterio`) to highlight mathematically identical spectral signatures.
+4. The result is returned as a base64 encoded heatmap and drawn natively onto the Map. All 100% free and open-source without downloading massive static datasets!
+
 ---
 
 ## 🛠️ Project Structure
@@ -71,14 +78,17 @@ SatAnalysis/
    ```bash
    python manage.py migrate
    ```
-6. Start Redis (using Docker, or natively via your OS):
+6. Start Redis (using Docker, WSL, or Memurai for Windows):
    ```bash
+   # Docker
    docker run -d -p 6379:6379 redis:7-alpine
+   # Ubuntu WSL
+   sudo service redis-server start
    ```
 7. Start the Celery worker (in a separate terminal):
    ```bash
-   # Windows requires --pool=solo or --pool=gevent
-   celery -A config worker --loglevel=info --pool=solo
+   # Windows requires --pool=solo
+   celery -A core worker -l info --pool=solo
    ```
 8. Start the Django development server:
    ```bash
